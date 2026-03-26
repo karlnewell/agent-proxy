@@ -1,0 +1,47 @@
+# deploy/orchestrator-example.yaml
+#
+# Example: a planning agent in your local kagent cluster that uses
+# the wfo-proxy as a sub-agent tool.  This demonstrates the
+# agent-as-tool pattern for chaining the proxy into a multi-agent workflow.
+#
+# Apply after deploy/agent.yaml is accepted:
+#   kubectl get agent wfo-proxy -n kagent     # should show Ready
+#   kubectl apply -f deploy/orchestrator-example.yaml
+
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: planning-agent
+  namespace: kagent
+spec:
+  type: Declarative
+  description: "Network planning agent that delegates change execution to WFO"
+
+  declarative:
+    modelConfig: default-model-config
+    systemMessage: |
+      You are a network automation planning agent for a large SR-MPLS backbone.
+
+      When the user requests a network change:
+      1. Validate the request and gather any missing parameters.
+      2. Describe the planned change clearly before executing.
+      3. Delegate the actual execution to the wfo_proxy sub-agent.
+      4. Report the outcome back to the user.
+
+      Never execute changes without first confirming the target device,
+      interface, and change type with the user.
+
+    tools:
+      # Local MCP tools for read-only diagnostics
+      - type: McpServer
+        mcpServer:
+          name: kagent-tool-server
+          kind: RemoteMCPServer
+          toolNames:
+            - k8s_get_resources
+
+      # The A2A proxy registered by deploy/agent.yaml
+      - type: Agent
+        agent:
+          name: wfo-proxy
+          namespace: kagent

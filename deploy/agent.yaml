@@ -1,0 +1,84 @@
+# deploy/agent.yaml
+#
+# BYO Agent manifest that registers the proxy with your local kagent
+# deployment.  The controller will create a Deployment and Service,
+# then register the pod under the kagent A2A router at:
+#
+#   http://kagent-controller.<namespace>:8083/api/a2a/<namespace>/<agent-name>/
+#
+# Prerequisites
+# -------------
+#   1. Create the token secret (skip if the remote agent is unauthenticated):
+#
+#      kubectl create secret generic remote-agent-token \
+#        --from-literal=token=<your-bearer-token> \
+#        -n kagent
+#
+#   2. Push your proxy image and update `spec.byo.deployment.image` below.
+#
+#   3. Set REMOTE_AGENT_CARD_URL to the remote agent's well-known URL.
+#
+# After applying
+# --------------
+#   kubectl apply -f deploy/agent.yaml
+#   kubectl get agent wfo-proxy -n kagent
+#   curl http://localhost:8083/api/a2a/kagent/wfo-proxy/.well-known/agent.json
+
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata:
+  name: wfo-proxy          # name of the local A2A endpoint in kagent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: wfo-proxy
+    app.kubernetes.io/component: a2a-proxy
+spec:
+  type: BYO
+  description: "Proxy to remote WFO agent via A2A"
+
+  # Allow other namespaces to use this agent as a tool if needed
+  allowedNamespaces:
+    from: Same  # change to All for cross-namespace use
+
+  byo:
+    deployment:
+      image: your-registry/kagent-a2a-proxy:latest
+      imagePullPolicy: Always
+
+      # Resource limits — adjust to match remote agent latency expectations
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
+
+      env:
+        # ── Required ──────────────────────────────────────────────────────
+        - name: REMOTE_AGENT_CARD_URL
+          value: "https://remote-kagent.example.com/api/a2a/ns/wfo-agent/.well-known/agent.json"
+
+        # ── Optional auth ─────────────────────────────────────────────────
+        - name: REMOTE_AGENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: remote-agent-token
+              key: token
+              optional: true   # remove this line if auth is mandatory
+
+        # ── Optional tuning ───────────────────────────────────────────────
+        - name: PROXY_NAME
+          value: "wfo_proxy"
+        - name: PROXY_DESCRIPTION
+          value: "Proxy to the SURF WFO network change execution agent"
+        - name: MODEL
+          value: "gemini-2.0-flash"
+        - name: LOG_LEVEL
+          value: "info"
+
+        # ── OpenTelemetry (uncomment to enable tracing) ───────────────────
+        # - name: OTEL_EXPORTER_OTLP_ENDPOINT
+        #   value: "http://jaeger.telemetry.svc.cluster.local:4317"
+        # - name: OTEL_SERVICE_NAME
+        #   value: "wfo-proxy"
